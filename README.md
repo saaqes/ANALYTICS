@@ -149,6 +149,18 @@ npm run typecheck
 
 ## Despliegue
 
+### Render (recomendado)
+
+El repositorio incluye `render.yaml` (Blueprint): crea el servicio web y la base PostgreSQL, genera `ENCRYPTION_KEY` y conecta `DATABASE_URL` automáticamente.
+
+1. Abre **[Deploy to Render](https://render.com/deploy?repo=https://github.com/saaqes/ANALYTICS)** e inicia sesión con GitHub.
+2. Render pedirá `DERIV_CLIENT_ID` (puedes dejarlo vacío al principio) y `OPENAI_API_KEY` (opcional).
+3. Pulsa **Deploy Blueprint**. La primera compilación tarda unos minutos; las migraciones se aplican al arrancar.
+4. Copia la URL pública (por ejemplo `https://analytics-xxxx.onrender.com`) y registra en Deriv el redirect URI `https://analytics-xxxx.onrender.com/api/deriv/callback`. `APP_URL` y `DERIV_REDIRECT_URI` se deducen de `RENDER_EXTERNAL_URL`; defínelos solo si usas un dominio propio.
+5. Pon tu `DERIV_CLIENT_ID` en *Environment* del servicio y guarda (Render redepliega).
+
+Planes: el Blueprint usa los planes gratuitos. El servicio web gratuito **se duerme tras 15 minutos sin tráfico** (corta la conexión con Deriv y pausa el modo automático) y la PostgreSQL gratuita **caduca a los 30 días**. Para uso real cambia a `starter` y `basic-256mb` en el panel o en `render.yaml`.
+
 **Docker Compose** (app + PostgreSQL):
 
 ```bash

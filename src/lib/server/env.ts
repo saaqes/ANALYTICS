@@ -27,7 +27,12 @@ let cached: Env | null = null;
 
 export function env(): Env {
   if (cached) return cached;
-  const parsed = schema.safeParse(process.env);
+  const src: Record<string, string | undefined> = { ...process.env };
+  // En Render, la URL pública llega en RENDER_EXTERNAL_URL.
+  if (!src.APP_URL && src.RENDER_EXTERNAL_URL) src.APP_URL = src.RENDER_EXTERNAL_URL;
+  // Si no se indica, el redirect URI de Deriv es <APP_URL>/api/deriv/callback.
+  if (!src.DERIV_REDIRECT_URI && src.APP_URL) src.DERIV_REDIRECT_URI = new URL("/api/deriv/callback", src.APP_URL).toString();
+  const parsed = schema.safeParse(src);
   if (!parsed.success) {
     const issues = parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("\n");
     throw new Error(`Configuración inválida. Revisa .env (ver .env.example):\n${issues}`);
