@@ -1,7 +1,6 @@
 import { authed, ApiError } from "@/lib/server/http";
 import { market } from "@/lib/server/deriv/market";
-import { sessions } from "@/lib/server/deriv/session";
-import { quote } from "@/lib/server/trading/service";
+import { payoutRatio } from "@/lib/server/trading/service";
 import { decimalsFromPip, lastDigit } from "@/lib/analysis/digits";
 import { runNeuralEngine } from "@/lib/analysis/neural";
 import type { TradeKind } from "@/lib/shared/contracts";
@@ -27,7 +26,7 @@ export const GET = authed({ name: "neural", limit: 20 }, async ({ user, req }, p
   const cacheKey = `${user.id}:${symbol}:${horizon}`;
   const cached = payoutCache().get(cacheKey);
   const payouts: Record<string, number> = cached && Date.now() - cached.at < 120_000 ? cached.payouts : {};
-  if (!Object.keys(payouts).length && (await sessions().get(user.id))) {
+  if (!Object.keys(payouts).length) {
     const asks: { kind: TradeKind; digit?: number; keys: string[] }[] = [
       { kind: "EVEN", keys: ["EVEN"] },
       { kind: "ODD", keys: ["ODD"] },
@@ -39,8 +38,8 @@ export const GET = authed({ name: "neural", limit: 20 }, async ({ user, req }, p
     await Promise.all(
       asks.map(async (a) => {
         try {
-          const q = await quote(user.id, { symbol, kind: a.kind, digit: a.digit, stake: 1, duration: horizon, durationUnit: "t" });
-          for (const k of a.keys) payouts[k] = q.payout / q.askPrice;
+          const r = await payoutRatio(user.id, { symbol, kind: a.kind, digit: a.digit, stake: 1, duration: horizon, durationUnit: "t" });
+          for (const k of a.keys) payouts[k] = r;
         } catch {
           /* contrato no disponible o sin conexión: queda sin pago */
         }

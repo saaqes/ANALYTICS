@@ -1,8 +1,7 @@
 import { z } from "zod";
 import { authed, ApiError } from "@/lib/server/http";
 import { market } from "@/lib/server/deriv/market";
-import { sessions } from "@/lib/server/deriv/session";
-import { quote } from "@/lib/server/trading/service";
+import { payoutRatio } from "@/lib/server/trading/service";
 import { runBacktest } from "@/lib/analysis/backtest";
 import { decimalsFromPip, lastDigit, type Tick } from "@/lib/analysis/digits";
 import type { TradeKind } from "@/lib/shared/contracts";
@@ -52,7 +51,7 @@ export const POST = authed({ name: "backtest", limit: 10, schema }, async ({ use
   // Pagos reales: cotizaciones actuales de Deriv (sin compra), si hay cuenta conectada.
   const payouts: Record<string, number> = {};
   const quoted: string[] = [];
-  if (body.useRealPayouts && (await sessions().get(user.id))) {
+  if (body.useRealPayouts) {
     const want: { kind: TradeKind; digit?: number }[] =
       body.strategy === "fixed" ? [{ kind: body.kind!, digit: body.digit }]
       : body.strategy === "differs_last" ? [{ kind: "DIFFERS", digit: 0 }]
@@ -60,8 +59,7 @@ export const POST = authed({ name: "backtest", limit: 10, schema }, async ({ use
       : [{ kind: "EVEN" }, { kind: "ODD" }];
     for (const w of want) {
       try {
-        const q = await quote(user.id, { symbol: body.symbol, kind: w.kind, digit: w.digit, stake: body.stake, duration: body.durationTicks, durationUnit: "t" });
-        const ratio = q.payout / q.askPrice;
+        const ratio = await payoutRatio(user.id, { symbol: body.symbol, kind: w.kind, digit: w.digit, stake: body.stake, duration: body.durationTicks, durationUnit: "t" });
         quoted.push(`${w.kind}${w.digit != null ? ":" + w.digit : ""}`);
         if (w.kind === "DIFFERS" || w.kind === "MATCHES") for (let d = 0; d <= 9; d++) payouts[`${w.kind}:${d}`] = ratio;
         else payouts[w.digit != null ? `${w.kind}:${w.digit}` : w.kind] = ratio;

@@ -4,7 +4,9 @@
   "private": true,
   "description": "ANALYTICS — análisis estadístico, IA y trading automatizado sobre la API oficial de Deriv",
   "type": "module",
-  "engines": { "node": ">=20.11" },
+  "engines": {
+    "node": ">=20.11"
+  },
   "scripts": {
     "dev": "tsx watch --clear-screen=false server.ts",
     "build": "next build",
@@ -16,6 +18,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
+    "https-proxy-agent": "^9.1.0",
     "jose": "^6.3.1",
     "lightweight-charts": "^5.4.0",
     "lucide-react": "^1.94.0",

@@ -30,8 +30,8 @@ export const TRADE_KINDS: Record<TradeKind, TradeKindInfo> = {
   UNDER: { kind: "UNDER", label: "Under", derivTypes: ["DIGITUNDER"], needsDigit: true, needsBarrier: false, digitRange: [1, 9], group: "digits", tone: "down" },
   RISE: { kind: "RISE", label: "Rise", derivTypes: ["CALL"], needsDigit: false, needsBarrier: false, group: "updown", tone: "up" },
   FALL: { kind: "FALL", label: "Fall", derivTypes: ["PUT"], needsDigit: false, needsBarrier: false, group: "updown", tone: "down" },
-  HIGHER: { kind: "HIGHER", label: "Higher", derivTypes: ["HIGHER", "CALL"], needsDigit: false, needsBarrier: true, group: "highlow", tone: "up" },
-  LOWER: { kind: "LOWER", label: "Lower", derivTypes: ["LOWER", "PUT"], needsDigit: false, needsBarrier: true, group: "highlow", tone: "down" },
+  HIGHER: { kind: "HIGHER", label: "Higher", derivTypes: ["HIGHER"], needsDigit: false, needsBarrier: true, group: "highlow", tone: "up" },
+  LOWER: { kind: "LOWER", label: "Lower", derivTypes: ["LOWER"], needsDigit: false, needsBarrier: true, group: "highlow", tone: "down" },
   TOUCH: { kind: "TOUCH", label: "Touch", derivTypes: ["ONETOUCH"], needsDigit: false, needsBarrier: true, group: "touch", tone: "up" },
   NOTOUCH: { kind: "NOTOUCH", label: "No Touch", derivTypes: ["NOTOUCH"], needsDigit: false, needsBarrier: true, group: "touch", tone: "down" },
 };
@@ -77,13 +77,10 @@ export function parseDuration(s: string | undefined | null): DurationSpec | null
 }
 
 function isBarrierMatch(info: TradeKindInfo, e: ContractsForEntry): boolean {
-  if (info.kind === "RISE" || info.kind === "FALL") {
-    // Rise/Fall: contrato sin barrera (o barrera = spot)
-    return e.barriers === 0 || (e.contract_category === "callput" && !e.barrier);
-  }
-  if ((info.kind === "HIGHER" || info.kind === "LOWER") && (e.contract_type === "CALL" || e.contract_type === "PUT")) {
-    return e.barriers === 1 && Boolean(e.barrier);
-  }
+  // En la API de opciones actual Rise/Fall son CALL/PUT de la categoría "callput" (la barrera que
+  // devuelve contracts_for es orientativa; la cotización sin barrera compara con el spot de entrada).
+  // Higher/Lower tienen tipos propios (HIGHER/LOWER).
+  if (info.kind === "RISE" || info.kind === "FALL") return e.contract_category === "callput";
   return true;
 }
 

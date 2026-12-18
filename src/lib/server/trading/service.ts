@@ -74,6 +74,23 @@ export async function quote(userId: string, input: Omit<TradeParams, "currency">
   };
 }
 
+/**
+ * Ratio pago/importe de una cotización real. Con cuenta conectada usa su moneda;
+ * si no, la conexión pública de Deriv (que también admite `proposal`) en USD.
+ */
+export async function payoutRatio(userId: string | null, input: Omit<TradeParams, "currency">): Promise<number> {
+  const s = userId ? await sessions().get(userId) : null;
+  if (s && !s.expired) {
+    const q = await quote(userId!, input);
+    return q.payout / q.askPrice;
+  }
+  const p: TradeParams = { ...input, currency: "USD" };
+  const avail = await resolveKind(p);
+  await market().ready();
+  const res = await market().conn.send<any>(buildProposal(p, avail.derivType));
+  return res.proposal.payout / res.proposal.ask_price;
+}
+
 export interface ExecuteInput {
   params: Omit<TradeParams, "currency">;
   method: "manual" | "voice" | "auto";

@@ -7,7 +7,7 @@ const sample = [
   { contract_type: "DIGITEVEN", contract_category: "digits", barriers: 0, min_contract_duration: "1t", max_contract_duration: "10t", expiry_type: "tick" },
   { contract_type: "CALL", contract_category: "callput", barriers: 0, min_contract_duration: "1t", max_contract_duration: "10t", expiry_type: "tick" },
   { contract_type: "CALL", contract_category: "callput", barriers: 0, min_contract_duration: "15s", max_contract_duration: "1d", expiry_type: "intraday" },
-  { contract_type: "CALL", contract_category: "callput", barriers: 1, barrier: "+0.37", min_contract_duration: "5t", max_contract_duration: "10t", expiry_type: "tick" },
+  { contract_type: "HIGHER", contract_category: "higherlower", barriers: 1, barrier: "+0.37", min_contract_duration: "5t", max_contract_duration: "10t", expiry_type: "tick" },
   { contract_type: "ONETOUCH", contract_category: "touchnotouch", barriers: 1, barrier: "+1.20", min_contract_duration: "5t", max_contract_duration: "10t", expiry_type: "tick" },
 ];
 
@@ -25,7 +25,7 @@ describe("contracts", () => {
     expect(rise.units).toEqual(expect.arrayContaining(["t", "s", "m", "h", "d"]));
     expect(rise.minDuration).toEqual({ value: 1, unit: "t" });
     const higher = availableKinds(sample).find((k) => k.kind === "HIGHER")!;
-    expect(higher.derivType).toBe("CALL");
+    expect(higher.derivType).toBe("HIGHER");
     expect(higher.defaultBarrier).toBe("+0.37");
   });
 

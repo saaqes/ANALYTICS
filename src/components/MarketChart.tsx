@@ -9,6 +9,7 @@ import { Maximize2, Minimize2 } from "lucide-react";
 import { useTicks, useRealtime, type ContractUpdate } from "@/lib/client/realtime";
 import { api } from "@/lib/client/api";
 import { bollinger, ema, sma, ticksToCandles, type Candle } from "@/lib/analysis/indicators";
+import { decimalsFromPip } from "@/lib/analysis/digits";
 
 export interface ChartTrade {
   contract_id: number | string | null;
@@ -49,7 +50,7 @@ export function MarketChart({ symbol, trades = [], height = 420 }: { symbol: str
   const { ticks, pipSize } = useTicks(symbol);
   const contracts = useRealtime((s) => s.contracts);
   const g = FRAMES.find((f) => f.id === frame)!.g;
-  const decimals = Math.max(0, Math.round(-Math.log10(pipSize || 0.01)));
+  const decimals = decimalsFromPip(pipSize);
 
   // Velas oficiales de Deriv para temporalidades > ticks
   useEffect(() => {

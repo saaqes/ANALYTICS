@@ -1,5 +1,16 @@
 import WebSocket from "ws";
 import { EventEmitter } from "node:events";
+import { HttpsProxyAgent } from "https-proxy-agent";
+
+/** Respeta HTTPS_PROXY / NO_PROXY (redes corporativas). Sin proxy configurado, conexión directa. */
+export function proxyAgentFor(url: string): HttpsProxyAgent<string> | undefined {
+  const proxy = process.env.HTTPS_PROXY || process.env.https_proxy;
+  if (!proxy) return undefined;
+  const host = new URL(url).hostname;
+  const noProxy = (process.env.NO_PROXY || process.env.no_proxy || "").split(",").map((h) => h.trim().replace(/^\*?\./, "")).filter(Boolean);
+  if (noProxy.some((h) => host === h || host.endsWith(`.${h}`))) return undefined;
+  return new HttpsProxyAgent(proxy);
+}
 
 export class DerivApiError extends Error {
   readonly name = "DerivApiError";
@@ -70,7 +81,7 @@ export class DerivConnection extends EventEmitter {
     this.setStatus(this.attempt === 0 ? "connecting" : "reconnecting");
     const url = await this.opts.urlProvider();
     await new Promise<void>((resolve, reject) => {
-      const ws = new WebSocket(url, { handshakeTimeout: 15_000 });
+      const ws = new WebSocket(url, { handshakeTimeout: 15_000, agent: proxyAgentFor(url) });
       this.ws = ws;
       let opened = false;
       ws.on("open", () => {
