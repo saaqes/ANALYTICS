@@ -1,0 +1,35 @@
+# Blueprint de Render para ANALYTICS.
+# Despliegue: https://render.com/deploy?repo=https://github.com/saaqes/ANALYTICS
+# Render pedirá los valores marcados con sync: false (DERIV_CLIENT_ID, OPENAI_API_KEY).
+services:
+  - type: web
+    name: analytics
+    runtime: node
+    plan: free            # cámbialo a "starter" para que no se duerma tras 15 min sin tráfico
+    region: oregon
+    numInstances: 1       # el estado en tiempo real vive en memoria: una sola instancia
+    buildCommand: npm ci && npm run build
+    startCommand: npm run db:migrate && npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: analytics-db
+          property: connectionString
+      - key: ENCRYPTION_KEY
+        generateValue: true   # 256 bits aleatorios en base64
+      - key: ALLOW_REAL_TRADING
+        value: "false"
+      - key: DERIV_CLIENT_ID
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+
+databases:
+  - name: analytics-db
+    databaseName: analytics
+    user: analytics
+    plan: free            # la base gratuita de Render caduca a los 30 días: usa "basic-256mb" para conservar el historial
+    region: oregon
