@@ -153,7 +153,12 @@ async function rest<T>(path: string, token: string, appId: string, init: Request
 }
 
 export async function listAccounts(token: string, appId: string): Promise<DerivAccount[]> {
-  return rest<DerivAccount[]>("/trading/v1/options/accounts", token, appId);
+  const rows = await rest<Array<DerivAccount & { balance: number | string }>>("/trading/v1/options/accounts", token, appId);
+  return rows.map((account) => ({
+    ...account,
+    balance: Number(account.balance),
+    account_type: account.account_type === "real" ? "real" : "demo",
+  }));
 }
 
 export async function openAccountSocket(token: string, appId: string, accountId: string): Promise<DerivSocket> {
@@ -252,13 +257,52 @@ async function sha256(value: string): Promise<string> {
   return btoa(String.fromCharCode(...new Uint8Array(digest))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 
-export function redirectUri(): string {
-  return `${window.location.origin}${window.location.pathname}`;
+/** App ID de la aplicación OAuth ya registrada en Deriv. Es un identificador público, no un secreto. */
+export const DERIV_APP_ID = "34cWAizUU1SVNwkV0gAw0";
+
+export interface AuthInfo {
+  access_token: string;
+  refresh_token?: string;
+  expires_at: number;
+  app_id: string;
 }
 
-export async function beginOAuth(appId: string): Promise<void> {
+export function redirectUri(): string {
+  return window.location.origin;
+}
+
+export function readAuthInfo(): AuthInfo | null {
+  try {
+    const raw = localStorage.getItem("auth_info");
+    if (!raw) return null;
+    const info = JSON.parse(raw) as AuthInfo;
+    if (!info.access_token || !info.app_id) return null;
+    if (info.expires_at && Date.now() > info.expires_at * 1000) return null;
+    return info;
+  } catch {
+    return null;
+  }
+}
+
+export function clearAuthInfo(): void {
+  localStorage.removeItem("auth_info");
+  localStorage.removeItem("dv_token");
+  sessionStorage.removeItem("dv_token");
+  sessionStorage.removeItem("dv_pkce");
+  sessionStorage.removeItem("dv_oauth_state");
+  sessionStorage.removeItem("dv_oauth_app");
+}
+
+function storeAuthInfo(info: AuthInfo): void {
+  localStorage.setItem("auth_info", JSON.stringify(info));
+  localStorage.setItem("dv_app", info.app_id);
+  localStorage.setItem("dv_token", info.access_token);
+}
+
+export async function beginOAuth(appId = DERIV_APP_ID, signup = false): Promise<void> {
+  if (!appId) throw new DerivError("MissingAppId", "Falta el App ID de Deriv");
   const verifier = randomString(48);
-  const state = randomString(16);
+  const state = randomString(32);
   sessionStorage.setItem("dv_pkce", verifier);
   sessionStorage.setItem("dv_oauth_state", state);
   sessionStorage.setItem("dv_oauth_app", appId);
@@ -271,18 +315,33 @@ export async function beginOAuth(appId: string): Promise<void> {
   url.searchParams.set("state", state);
   url.searchParams.set("code_challenge", challenge);
   url.searchParams.set("code_challenge_method", "S256");
-  window.location.assign(url.toString());
+  url.searchParams.set("lang", "ES");
+  if (signup) url.searchParams.set("prompt", "registration");
+  window.location.replace(url.toString());
+}
+
+function cleanOAuthUrl(): void {
+  const url = new URL(window.location.href);
+  for (const key of ["code", "state", "scope", "error", "error_description"]) url.searchParams.delete(key);
+  window.history.replaceState({}, "", `${url.pathname}${url.search}`);
 }
 
 export async function finishOAuth(): Promise<{ token: string; appId: string } | null> {
   const params = new URLSearchParams(window.location.search);
+  const oauthError = params.get("error");
+  if (oauthError) {
+    const description = params.get("error_description") ?? "Deriv rechazó el inicio de sesión";
+    cleanOAuthUrl();
+    throw new DerivError(oauthError, description);
+  }
   const code = params.get("code");
   const state = params.get("state");
   if (!code) return null;
   const expected = sessionStorage.getItem("dv_oauth_state");
   const verifier = sessionStorage.getItem("dv_pkce");
-  const appId = sessionStorage.getItem("dv_oauth_app") ?? "";
-  if (!verifier || !appId || !state || state !== expected) {
+  const appId = sessionStorage.getItem("dv_oauth_app") || DERIV_APP_ID;
+  if (!verifier || !state || state !== expected) {
+    cleanOAuthUrl();
     throw new DerivError("OAuthState", "La respuesta de Deriv no coincide con el inicio de sesión");
   }
   const body = new URLSearchParams({
@@ -297,14 +356,58 @@ export async function finishOAuth(): Promise<{ token: string; appId: string } | 
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body,
   });
-  const payload = (await response.json()) as { access_token?: string; error_description?: string; error?: string };
+  const payload = (await response.json()) as {
+    access_token?: string;
+    refresh_token?: string;
+    expires_in?: number;
+    error_description?: string;
+    error?: string;
+  };
   if (!response.ok || !payload.access_token) {
+    cleanOAuthUrl();
     throw new DerivError(payload.error ?? "OAuth", payload.error_description ?? "Deriv rechazó el inicio de sesión");
   }
+  storeAuthInfo({
+    access_token: payload.access_token,
+    refresh_token: payload.refresh_token,
+    expires_at: Math.floor(Date.now() / 1000) + (payload.expires_in ?? 3600),
+    app_id: appId,
+  });
   sessionStorage.removeItem("dv_pkce");
   sessionStorage.removeItem("dv_oauth_state");
-  window.history.replaceState({}, "", redirectUri());
+  cleanOAuthUrl();
   return { token: payload.access_token, appId };
+}
+
+export async function refreshAuth(info: AuthInfo): Promise<AuthInfo> {
+  if (!info.refresh_token) throw new DerivError("TokenExpired", "La sesión de Deriv caducó. Vuelve a iniciar sesión.");
+  const body = new URLSearchParams({
+    grant_type: "refresh_token",
+    refresh_token: info.refresh_token,
+    client_id: info.app_id,
+  });
+  const response = await fetch(TOKEN_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body,
+  });
+  const payload = (await response.json()) as {
+    access_token?: string;
+    refresh_token?: string;
+    expires_in?: number;
+  };
+  if (!response.ok || !payload.access_token) {
+    clearAuthInfo();
+    throw new DerivError("TokenExpired", "La sesión de Deriv caducó. Vuelve a iniciar sesión.");
+  }
+  const next: AuthInfo = {
+    access_token: payload.access_token,
+    refresh_token: payload.refresh_token ?? info.refresh_token,
+    expires_at: Math.floor(Date.now() / 1000) + (payload.expires_in ?? 3600),
+    app_id: info.app_id,
+  };
+  storeAuthInfo(next);
+  return next;
 }
 
 export function preferredAccount(accounts: DerivAccount[], kind: AccountKind): DerivAccount | undefined {

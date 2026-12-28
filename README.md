@@ -11,9 +11,9 @@ npm install
 npm run dev
 ```
 
-1. Crea un App ID y un token PAT con permiso `trade` en el panel de desarrolladores de Deriv.
-2. Entra con ese App ID y el token, o usa OAuth si registras la URL de retorno que muestra la pantalla de acceso.
-3. Practica primero en la cuenta demo.
+1. Pulsa **Iniciar sesión con Deriv**. La app usa el mismo flujo OAuth PKCE que el bot de Deriv: redirige a `auth.deriv.com`, recibe el código y abre la cuenta demo o real.
+2. En el panel de la aplicación OAuth de Deriv, la URL de retorno tiene que ser exactamente el origen de esta app, por ejemplo `https://digito-vivo.apps.grok.bot`.
+3. Practica primero en la cuenta demo. El acceso con token PAT sigue disponible como alternativa.
 
 El token se guarda solo en tu navegador y las llamadas autenticadas van directo a Deriv.
 

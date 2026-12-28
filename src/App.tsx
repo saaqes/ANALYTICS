@@ -5,7 +5,9 @@ import { answerQuestion, opportunitySpeech } from "./lib/assistant";
 import {
   beginOAuth,
   buyContract,
+  clearAuthInfo,
   connectPublic,
+  DERIV_APP_ID,
   type DerivSocket,
   finishOAuth,
   listAccounts,
@@ -13,7 +15,9 @@ import {
   openAccountSocket,
   preferredAccount,
   quoteContract,
+  readAuthInfo,
   redirectUri,
+  refreshAuth,
   watchContract,
 } from "./lib/deriv";
 import type { AccountKind, ChatMessage, DerivAccount, SettledTrade, Signal, Tick, TradePlan } from "./lib/types";
@@ -53,9 +57,10 @@ function uid(): string {
 export default function App() {
   const [entered, setEntered] = useState(false);
   const [tab, setTab] = useState<Tab>("mercado");
-  const [appId, setAppId] = useState(() => localStorage.getItem("dv_app") ?? "");
+  const [appId, setAppId] = useState(() => localStorage.getItem("dv_app") || DERIV_APP_ID);
   const [token, setToken] = useState(() => sessionStorage.getItem("dv_token") ?? localStorage.getItem("dv_token") ?? "");
-  const [remember, setRemember] = useState(() => Boolean(localStorage.getItem("dv_token")));
+  const [remember, setRemember] = useState(true);
+  const [showTokenLogin, setShowTokenLogin] = useState(false);
   const [accounts, setAccounts] = useState<DerivAccount[]>([]);
   const [account, setAccount] = useState<DerivAccount | null>(null);
   const [balance, setBalance] = useState<number | null>(null);
@@ -99,15 +104,37 @@ export default function App() {
   const best = signals.find((signal) => signal.ready && signal.contractType !== "DIGITMATCH") ?? null;
 
   useEffect(() => {
-    finishOAuth()
-      .then(async (result) => {
-        if (!result) return;
-        setAppId(result.appId);
-        setToken(result.token);
-        await connectAccount(result.token, result.appId, "demo");
+    const boot = async () => {
+      const oauth = await finishOAuth();
+      if (oauth) {
+        setAppId(oauth.appId);
+        setToken(oauth.token);
+        await connectAccount(oauth.token, oauth.appId, "demo");
         setEntered(true);
-      })
-      .catch((error: Error) => setLoginError(error.message));
+        return;
+      }
+      let saved = readAuthInfo();
+      if (!saved) {
+        const raw = localStorage.getItem("auth_info");
+        if (raw) {
+          const expired = JSON.parse(raw) as { refresh_token?: string; app_id?: string; access_token?: string; expires_at?: number };
+          if (expired.refresh_token && expired.app_id && expired.access_token) {
+            saved = await refreshAuth({
+              access_token: expired.access_token,
+              refresh_token: expired.refresh_token,
+              expires_at: expired.expires_at ?? 0,
+              app_id: expired.app_id,
+            });
+          }
+        }
+      }
+      if (!saved) return;
+      setAppId(saved.app_id);
+      setToken(saved.access_token);
+      await connectAccount(saved.access_token, saved.app_id, "demo");
+      setEntered(true);
+    };
+    boot().catch((error: Error) => setLoginError(error.message));
   }, []);
 
   useEffect(() => {
@@ -249,6 +276,18 @@ export default function App() {
     localStorage.setItem("dv_app", nextAppId);
     if (remember) localStorage.setItem("dv_token", nextToken);
     else localStorage.removeItem("dv_token");
+  }
+
+  function logout() {
+    tradeRef.current?.close();
+    tradeRef.current = null;
+    clearAuthInfo();
+    setToken("");
+    setAccounts([]);
+    setAccount(null);
+    setBalance(null);
+    setEntered(false);
+    setTab("mercado");
   }
 
   async function onTokenLogin() {
@@ -456,31 +495,45 @@ export default function App() {
             <h1>Dígito Vivo</h1>
             <p>Analiza el último dígito en vivo, recibe sugerencias y opera en demo o real desde el PC o el teléfono.</p>
             <div className="form-grid">
-              <label>
-                App ID de Deriv
-                <input value={appId} onChange={(event) => setAppId(event.target.value)} placeholder="Tu App ID" autoComplete="off" />
-              </label>
-              <label>
-                Token PAT o token OAuth
-                <input value={token} onChange={(event) => setToken(event.target.value)} placeholder="pat_…" type="password" autoComplete="off" />
-              </label>
-              <label className="check">
-                <input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} />
-                Recordar en este dispositivo
-              </label>
               {loginError ? <p className="loss-note">{loginError}</p> : null}
-              <button className="btn" disabled={busy} onClick={onTokenLogin}>Entrar con la API de Deriv</button>
+              <button
+                className="btn"
+                disabled={busy}
+                onClick={() => beginOAuth(DERIV_APP_ID).catch((error: Error) => setLoginError(error.message))}
+              >
+                Iniciar sesión con Deriv
+              </button>
               <button
                 className="ghost"
-                disabled={busy || !appId.trim()}
-                onClick={() => beginOAuth(appId.trim()).catch((error: Error) => setLoginError(error.message))}
+                disabled={busy}
+                onClick={() => beginOAuth(DERIV_APP_ID, true).catch((error: Error) => setLoginError(error.message))}
               >
-                Iniciar sesión en Deriv
+                Crear cuenta en Deriv
               </button>
               <button className="ghost" onClick={() => setEntered(true)}>Ver el analizador sin operar</button>
+              <button className="ghost" onClick={() => setShowTokenLogin((value) => !value)}>
+                {showTokenLogin ? "Ocultar acceso con token" : "Entrar con token de API"}
+              </button>
+              {showTokenLogin ? (
+                <>
+                  <label>
+                    App ID de Deriv
+                    <input value={appId} onChange={(event) => setAppId(event.target.value)} placeholder="Tu App ID" autoComplete="off" />
+                  </label>
+                  <label>
+                    Token PAT
+                    <input value={token} onChange={(event) => setToken(event.target.value)} placeholder="pat_…" type="password" autoComplete="off" />
+                  </label>
+                  <label className="check">
+                    <input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} />
+                    Recordar en este dispositivo
+                  </label>
+                  <button className="btn" disabled={busy} onClick={onTokenLogin}>Entrar con token</button>
+                </>
+              ) : null}
             </div>
             <p className="risk">
-              Para OAuth, registra esta URL exacta en tu app de Deriv: {redirectUri()}. El token se queda en tu navegador y se envía solo a Deriv.
+              El inicio de sesión abre la página oficial de Deriv. Para que vuelva a esta app, la URL de retorno registrada en Deriv debe ser exactamente {redirectUri()}.
               El trading puede perder todo el importe. Empieza en demo.
             </p>
           </section>
@@ -637,12 +690,16 @@ export default function App() {
                     <button className="danger" disabled={busy} onClick={() => switchAccount("real")}>Usar real</button>
                   </div>
                   <p className="muted">Cuentas: {accounts.map((item) => `${item.account_id} (${item.account_type})`).join(" · ")}</p>
+                  <button className="ghost" onClick={logout}>Cerrar sesión</button>
                 </>
               ) : (
                 <div className="form-grid">
-                  <label>App ID<input value={appId} onChange={(event) => setAppId(event.target.value)} /></label>
-                  <label>Token<input value={token} onChange={(event) => setToken(event.target.value)} type="password" /></label>
-                  <button className="btn" onClick={onTokenLogin}>Conectar</button>
+                  <button className="btn" onClick={() => beginOAuth(DERIV_APP_ID).catch((error: Error) => setToast(error.message))}>
+                    Iniciar sesión con Deriv
+                  </button>
+                  <button className="ghost" onClick={() => beginOAuth(DERIV_APP_ID, true).catch((error: Error) => setToast(error.message))}>
+                    Crear cuenta en Deriv
+                  </button>
                 </div>
               )}
             </article>
